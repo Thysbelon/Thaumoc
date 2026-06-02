@@ -1,0 +1,5 @@
+Thaumoc
+A virtual instrument that can emulate many different retro soundchips. It is controlled entirely with midi commands. Each instance of the instrument can only emulate one soundchip. CLAP format only. Output must be deterministic. There will be a midi command that, when read by Thaumoc, resets all of its internal settings. The soundchip to emulate will be set by a midi text command.
+Named after Thaumoctopus mimicus.
+The Game Boy core will be taken from Nelly GB.
+The YM2151 core will allow the user to choose between one of two libraries: ymfm or Nuked-OPM. Just like Furnace tracker, the ymfm will be for live playback, and the Nuked-OPM will be for accurate rendering. The YM2151 core will read midi commands the same way that VOPMex does by default. Later on, I may include alternate midi reading modes for Thaumoc YM2151; these modes will be selected with a special midi event, maybe a text event.

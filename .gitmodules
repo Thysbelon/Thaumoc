@@ -1,0 +1,9 @@
+[submodule "submodules/ymfm"]
+	path = submodules/ymfm
+	url = https://github.com/aaronsgiles/ymfm.git
+[submodule "submodules/Nuked-OPM"]
+	path = submodules/Nuked-OPM
+	url = https://github.com/nukeykt/Nuked-OPM.git
+[submodule "submodules/libsamplerate"]
+	path = submodules/libsamplerate
+	url = https://github.com/libsndfile/libsamplerate.git
