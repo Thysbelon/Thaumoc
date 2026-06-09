@@ -186,7 +186,6 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 	bool cc21set=false;
 	bool cc53set=false;
 	for (uint32_t evI=0; evI<curFrameMidiEvs.size(); evI++) {
-		//const clap_event_header_t *event = curFrameMidiEvs[evI];
 		uint8_t midiMessageType = curFrameMidiEvs[evI].statusByte & 0xF0; // the 4 least significant bits of the status byte contain the channel. Discard them to get just the midi event type
 		
 		uint8_t msg[3]; // The midi message has a variable length. The first byte is always the status byte.
@@ -215,7 +214,7 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 				const uint32_t sysexSize = curFrameMidiEvs[evI].dataBytes.size();
 				printf("sysexSize: %u\n", sysexSize);
 				if (sysexSize < 32) {
-					printf("Appears to be a garbage sysex. Ignoring...\n");
+					printf("This sysex does not appear to be a simple Game Boy Wavetable command. Ignoring...\n");
 				} else {
 					std::vector<uint8_t>& sysexData = curFrameMidiEvs[evI].dataBytes;
 				
@@ -316,7 +315,8 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 							GB_apu_write(&(gb), GB_IO_NR12 + channel*5, regVal);
 						}
 						break;
-					// TODO: find a gbs to TEST sound length and sweep settings.
+					// TODO: find a gbs to TEST sound length settings.
+					// TODO: BUG: CGB-BPJE-USA.gbs subsong 2 shows that sweep is not functioning correctly. Downward pitch sweeps are used to simulate the sound of a tom drum or snare, but Nelly's output is too high pitched (I've been using gbsplay as "correct output"). There do not appear to be any bugs in gbs2midi's or Nelly's conversion. It is completely unknown what is causing the bug. *Help is needed to fix pitch sweep*.
 					case 14: /*sound length enable*/
 					{
 						uint8_t soundLenEn = msg[2] >= 64 ? 1 : 0;
@@ -348,19 +348,20 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 						}
 						break;
 					case 17: // sweep shift
-						if (channel == 0){
+						if (channel == 0){ // high period == high frequency == high pitch.
 							uint8_t sweepShift = convertMidiValToRange(msg[2], 7);
 							regVal = GB_apu_read(&(gb), GB_IO_NR10);
-							regVal &= 0b01111000;
+							regVal &= 0b01111000; // zero out previous sweep shift, keep all other values.
 							regVal |= (sweepShift & 0b111);
 							GB_apu_write(&(gb), GB_IO_NR10, regVal);
 						}
 						break;
-					case 18: // sweep up or down. TODO: for readability, pitch should go up when cc18 is 127, and down when cc18 is 0
+					case 18: // sweep up or down. for readability, pitch should go up when cc18 is 127, and down when cc18 is 0
 						if (channel == 0){
 							uint8_t sweepDir = convertMidiValToRange(msg[2], 1);
 							regVal = GB_apu_read(&(gb), GB_IO_NR10);
 							regVal &= 0b01110111;
+							sweepDir ^= 1; // invert sweepDir before writing to register. In GB, 0 is "increase pitch", which is unintuitive. Inverting sweepDir before writing to the emulated GB allows the user to use a CC of 127 as "increase pitch", which is more intuitive.
 							regVal |= ((sweepDir & 1) << 3);
 							GB_apu_write(&(gb), GB_IO_NR10, regVal);
 						}
@@ -404,27 +405,8 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 							writeNewPitchToAPU(&(gb), newPitch, channel, true, 0xFF); // trigger channel
 							noteTriggered[channel]=true;
 						}
-						/*
-						// TODO: do I need curWaveIndex? Maybe I should just write the new wave to the APU when I receive CC21.
-						
-						// turn off DAC
-						// write to wave ram
-						// turn on DAC
-						// trigger channel
-						// TODO: wave should ONLY be triggered when switching waves. Triggering it at any other time will unpredictably corrupt wave ram.
+						// wave should ONLY be triggered when switching waves. Triggering it at any other time will unpredictably corrupt wave ram.
 						// TODO: does wave need to be re-triggered to change the volume? My midi output suggests that it doesn't need to be re-triggered, but pandocs implies that it does: "Trigger (Write-only): Writing any value to NR34 with this bit set triggers the channel, causing the following to occur:.. ...Volume is set to contents of NR32 initial volume."
-						GB_apu_write(&(gb), GB_IO_NR30, 0); // turn off DAC
-						GB_advance_cycles(&(gb), 1); // TODO: check if advancing cycles here can mess up other channels.
-						for (uint8_t samplePairI=0; samplePairI<16; samplePairI++) { // write to wave ram
-							GB_apu_write(&(gb), GB_IO_WAV_START+samplePairI, songWaveArray[curWaveIndex][samplePairI]);
-						}
-						GB_advance_cycles(&(gb), 1);
-						GB_apu_write(&(gb), GB_IO_NR30, 0b10000000); // turn on DAC
-						GB_advance_cycles(&(gb), 1);
-						newPitch = midiNoteAndPitchBend2gbPitch(lastMidiNote[channel], lastMidiPitchBend[channel], channel, NOISE_PITCH_LIST); // pitch is write-only. rewrite pitch so it isn't lost.
-						writeNewPitchToAPU(&(gb), newPitch, channel, true, 0xFF); // trigger channel
-						noteTriggered[channel]=true;
-						*/
 						break;
 					case 53: // TODO: Reduce duplicate code.
 						curWaveIndexLSB=msg[2];
@@ -464,9 +446,6 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 							case 1:
 								curVol=gb.apu.square_channels[1].current_volume;
 								break;
-							//case 2:
-							//	curVol=GB_apu_read(&(gb), GB_IO_NR32) & 0b01100000; // exact number doesn't matter, I'm just checking if this is zero or not
-							//	break;
 							case 3:
 								curVol=gb.apu.noise_channel.current_volume;
 								break;
@@ -484,9 +463,6 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 						uint8_t curVol=GB_apu_read(&(gb), GB_IO_NR32) & 0b01100000; // exact number doesn't matter, I'm just checking if this is zero or not
 						if (GB_apu_read(&(gb), GB_IO_NR52) & 0b00000100 && curVol > 0) { // if channel is enabled AND the current volume is greater than 0.
 							GB_apu_write(&(gb), GB_IO_NR32, 0); // set volume to 0
-							//newPitch = midiNoteAndPitchBend2gbPitch(lastMidiNote[channel], lastMidiPitchBend[channel], channel, NOISE_PITCH_LIST); // pitch is write-only. rewrite pitch so it isn't lost.
-							//writeNewPitchToAPU(&(gb), newPitch, channel, true); // have to retrigger the channel for the silence to take effect.
-							//noteTriggered[channel]=true;
 						} 
 					}
 				}
