@@ -12,3 +12,4 @@ backup/
 temp/
 windows-build/
 src/clap/*
+concept.txt
