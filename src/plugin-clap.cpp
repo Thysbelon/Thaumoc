@@ -88,7 +88,7 @@ static const clap_plugin_t pluginClass = { // contains all of the plugin methods
 	.activate = [] (const clap_plugin *_plugin, double sampleRate, uint32_t minimumFramesCount, uint32_t maximumFramesCount) -> bool { 
 		printf("Activate\n");
 		ThaumocPlugin *self = (ThaumocPlugin *) _plugin->plugin_data;
-		resetInternalState(&(self->core), sampleRate, true); // !
+		resetInternalState(&(self->core), sampleRate, true);
 		printf("resetInternalState success.\n");
 		self->prevPlaying=false;
 		printf("Activate success.\n");
@@ -129,9 +129,7 @@ static const clap_plugin_t pluginClass = { // contains all of the plugin methods
 		outputL = process->audio_outputs[0].data32[0];
 		outputR = process->audio_outputs[0].data32[1];
 		//printf("got outputL and outputR.\n");
-		
-		std::vector<std::array<float, 2>> ThaumocOutAuBlock = {};
-		
+				
 		// put this block's midi events in a regular array to make processing easier.
 		std::vector<const clap_event_header_t*> midiEvArray; // contains both CLAP_EVENT_MIDI and CLAP_EVENT_MIDI_SYSEX
 		{
@@ -143,6 +141,8 @@ static const clap_plugin_t pluginClass = { // contains all of the plugin methods
 				}
 			}
 		}
+		
+		std::vector< std::vector<midiMessage> > allFrameMidiEvsGeneric;
 		
 		for (uint32_t curFrame = 0; curFrame<frameCount; curFrame++){
 			// output silence
@@ -199,42 +199,10 @@ static const clap_plugin_t pluginClass = { // contains all of the plugin methods
 				curFrameMidiEvsGeneric.push_back(newEv);
 			}
 			
-			// now that we have collected all the midi events that happen simultaneously on this position, we can convert them into APU writes.
-			//std::pair<float, float> outputs = processFrame(&(self->core), curFrameMidiEvsGeneric);
-			//printf("About to run processFrame.\n");
-			std::vector<std::array<float, 2>> frameOutputs = processFrame(&(self->core), curFrameMidiEvsGeneric); // for example: if the host sample rate is 44100 Hz, and the emulated chip has a sample rate of 88200 Hz, that's 2 emuFrames for every host frame, so the length of this frameOutputs vector will always be 2. All of these frames are added onto ThaumocOutAuBlock, then ThaumocOutAuBlock gets rate converted to the proper frameCount and sample rate that the host needs.
-			//printf("Successfully ran processFrame.\n");
-			ThaumocOutAuBlock.reserve(ThaumocOutAuBlock.size() + frameOutputs.size()); // might improve performance
-			//printf("ThaumocOutAuBlock.reserve(ThaumocOutAuBlock.size() + frameOutputs.size()); success.\n");
-			ThaumocOutAuBlock.insert(ThaumocOutAuBlock.end(), frameOutputs.begin(), frameOutputs.end());
-			//printf("ThaumocOutAuBlock.insert(ThaumocOutAuBlock.end(), frameOutputs.begin(), frameOutputs.end()); success.\n");
-			//outputL[curFrame] = outputs.first;
-			//outputR[curFrame] = outputs.second;
-		}
-		bool doRateConvert = false;
-		if (doRateConvert) {
-			/*
-			std::vector<std::array<float, 2>> rateConvertedAuBlock = rateConvert(ThaumocOutAuBlock); // TODO: implement.
-			// send audio to host.
-			for (int i=0; i<frameCount; i++){
-				outputL[i] = rateConvertedAuBlock[i][0];
-				outputR[i] = rateConvertedAuBlock[i][1];
-			}
-			*/
-		} else {
-			unsigned int thaumocBlockSize = ThaumocOutAuBlock.size();
-			//printf("frameCount: %u, thaumocBlockSize: %u.\n", frameCount, thaumocBlockSize);
-			for (int i=0; i<frameCount && i<thaumocBlockSize; i++){
-				outputL[i] = ThaumocOutAuBlock[i][0];
-				//if (outputL[i] != 0)
-				//	printf("outputL[%d] is %f\n", i, outputL[i]);
-				outputR[i] = ThaumocOutAuBlock[i][1];
-				//if (outputR[i] != 0)
-				//	printf("outputR[%d] is %f\n", i, outputR[i]);
-			}
+			allFrameMidiEvsGeneric.push_back(curFrameMidiEvsGeneric);
 		}
 		
-		
+		renderAudioBlock(allFrameMidiEvsGeneric, frameCount, outputL, outputR, &(self->core));
 		
 		
 		// check if the DAW has just paused. If true, call resetInternalState

@@ -39,7 +39,8 @@ int GB_DMG::resetInternalState(double rate, bool fullReset){ // TODO: when fullR
 	if (rate) {
 		printf("DAW sample rate: %lf\n", rate);
 		GB_set_sample_rate(&(gb),(unsigned)(int)round(rate));
-	} else {
+		emuSampleRate = rate; // this is only used to tell the plugin-core to not rate convert Game Boy.
+	} else { // ?
 		printf("Warning: GB sample rate not set!\n");
 	}
 	GB_set_highpass_filter_mode(&(gb), GB_HIGHPASS_ACCURATE); // the default mode is GB_HIGHPASS_OFF

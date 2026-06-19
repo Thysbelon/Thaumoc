@@ -5,8 +5,6 @@
 #include <math.h>
 #include <vector>
 #include <utility>
-//#include "submodules/ymfm/src/ymfm_opm.h"
-//#include "submodules/Nuked-OPM/opm.h"
 #include "YM2151/plugin-YM2151-core.hpp"
 
 static uint8_t swap2and3(uint8_t input){ // func name refers to one-indexed op numbers. function takes and outputs zero-indexed numbers.
@@ -32,25 +30,12 @@ int YM2151::writeReg(uint8_t reg /*address*/, uint8_t data){
 			tempPtr->write(1, data);
 			break;
 		}
-		case ID_Nuked_OPM:{ // TODO: TEST this busy check and make sure it's good.
+		case ID_Nuked_OPM:{
 			opm_t* tempPtr = std::get<std::unique_ptr<opm_t>>(emuCorePtrVrnt).get();
 			YM2151regWrite curWrite = {reg, data};
 			regWriteQueue.push(curWrite);
 			break;
 		}
-		// case ID_Nuked_OPM:{ // TODO: TEST this busy check and make sure it's good.
-		// 	opm_t* tempPtr = std::get<std::unique_ptr<opm_t>>(emuCorePtrVrnt).get();
-		// 	if (tempPtr->write_busy){
-		// 		//printf("Nuked_OPM is busy.\n");
-		// 		YM2151regWrite curWrite = {reg, data};
-		// 		regWriteQueue.push(curWrite);
-		// 	} else {
-		// 		//printf("Nuked_OPM is not busy.\n");
-		// 		OPM_Write(tempPtr, 0, reg);
-		// 		OPM_Write(tempPtr, 1, data);
-		// 	}
-		// 	break;
-		// }
 		default:
 			printf("Warning: Unknown YM2151 emulation core\n");
 			break;
@@ -67,7 +52,7 @@ std::array<int16_t, 2> YM2151::renderSample(){
 			std::unique_ptr<ymfm::ym2151>& tempPtr = std::get<std::unique_ptr<ymfm::ym2151>>(emuCorePtrVrnt);
 			tempPtr->generate(&out_ymfm);
 			// printf("tempPtr->generate(&out_ymfm);\n");
-			output = {out_ymfm.data[0], out_ymfm.data[1]};
+			output = {static_cast<int16_t>(out_ymfm.data[0]), static_cast<int16_t>(out_ymfm.data[1])};
 			break;
 		}
 		case ID_Nuked_OPM:{
@@ -75,8 +60,6 @@ std::array<int16_t, 2> YM2151::renderSample(){
 			const int DATA=2;
 			opm_t* tempPtr = std::get<std::unique_ptr<opm_t>>(emuCorePtrVrnt).get();
 			int32_t out_Nuked_OPM[2] = {0};
-			//int mandatoryWait = 0;
-			//int inProgress=0; // says weather an address write or data write is in progress. 
 			for (int i = 0; i < 32; i++){ // have to run OPM_Clock this many times to get one sample.
 				if (!(tempPtr->write_busy)){
 					switch (inProgress){
@@ -110,41 +93,9 @@ std::array<int16_t, 2> YM2151::renderSample(){
 				OPM_Clock(tempPtr, out_Nuked_OPM, nullptr, nullptr, nullptr);
 				if (mandatoryWait > 0) mandatoryWait--;
 			}
-			output = {out_Nuked_OPM[0], out_Nuked_OPM[1]};
-			// if (output[0] != 0 || output[1] != 0){
-			// 	printf("Narrowed output does not equal 0. %d, %d\n", output[0], output[1]);
-			// } else if (out_Nuked_OPM[0] != 0 || out_Nuked_OPM[1] != 0) {
-			// 	printf("Narrowed output equals 0, original 32 bit output does not equal 0. %d, %d\n", out_Nuked_OPM[0], out_Nuked_OPM[1]);
-			// } else {
-			// 	printf("All output equals 0. %d, %d\n", out_Nuked_OPM[0], out_Nuked_OPM[1]);
-			// }
+			output = {static_cast<int16_t>(out_Nuked_OPM[0]), static_cast<int16_t>(out_Nuked_OPM[1])};
 			break;
 		}
-		// case ID_Nuked_OPM:{
-		// 	opm_t* tempPtr = std::get<std::unique_ptr<opm_t>>(emuCorePtrVrnt).get();
-		// 	int32_t out_Nuked_OPM[2] = {0};
-		// 	for (int i = 0; i < 32; i++){ // have to run OPM_Clock this many times to get one sample.
-		// 		OPM_Clock(tempPtr, out_Nuked_OPM, nullptr, nullptr, nullptr);
-		// 		int regWriteQueueSize = regWriteQueue.size();
-		// 		for(int writeI = 0; writeI < regWriteQueueSize; writeI++){
-		// 			if (!(tempPtr->write_busy)){ // if the OPM isn't busy, keep writing to it.
-		// 				OPM_Write(tempPtr, 0, regWriteQueue.front().reg);
-		// 				OPM_Write(tempPtr, 1, regWriteQueue.front().data);
-		// 				regWriteQueue.pop();
-		// 				//printf("Register written to Nuked_OPM during sample rendering.\n");
-		// 			} else {break;} // The moment that the OPM becomes busy, stop attempting to write to it and go to the next OPM_Clock.
-		// 		}
-		// 	}
-		// 	output = {out_Nuked_OPM[0], out_Nuked_OPM[1]};
-		// 	if (output[0] != 0 || output[1] != 0){
-		// 		printf("Narrowed output does not equal 0. %d, %d\n", output[0], output[1]);
-		// 	} else if (out_Nuked_OPM[0] != 0 || out_Nuked_OPM[1] != 0) {
-		// 		printf("Narrowed output equals 0, original 32 bit output does not equal 0. %d, %d\n", out_Nuked_OPM[0], out_Nuked_OPM[1]);
-		// 	} else {
-		// 		//printf("All output equals 0. %d, %d\n", out_Nuked_OPM[0], out_Nuked_OPM[1]);
-		// 	}
-		// 	break;
-		// }
 		default:
 			printf("Warning: Unknown YM2151 emulation core\n");
 			break;
@@ -152,7 +103,7 @@ std::array<int16_t, 2> YM2151::renderSample(){
 	return output;
 }
 
-static double getNumOfEmuSamplesInOneDawSample(double DAWsampleRate, double emuSampleRate){ // TODO: Run this when resetInternalState and when a command to change the clock rate is received.
+static double getNumOfEmuSamplesInOneDawSample(double DAWsampleRate, double emuSampleRate){
 	//printf("getNumOfEmuSamplesInOneDawSample\n");
 	double lenOfOneDawSample = 1 / DAWsampleRate; // in a fraction of a second.
 	double lenOfOneEmuSample = 1 / emuSampleRate;
@@ -187,6 +138,12 @@ int YM2151::resetInternalState(double rate, bool fullReset){
 		lastMidiNote.fill(0xFF);
 		lastMidiPitchBend.fill(0x2000);
 		opMask.fill(0xF);
+		LFOfreq=0;
+		LFO_PMD_AMDamount = 0;
+		PMDenable = false;
+		pan.fill(0b11); // 0b10 is right, 0b01 is left 0b11 is centered.
+		con={};
+		feedbackLevel={};
 		totalLevel = {};
 		multiply = {};
 		detune1 = {};
@@ -197,9 +154,17 @@ int YM2151::resetInternalState(double rate, bool fullReset){
 		decayRate2 = {};
 		decayLevel = {};
 		releaseRate = {};
+		AMSenable={};
+		LFO_PMS={};
+		LFO_AMS={};
+		noiseEnable=0;
+		noiseFreq=0;
+		pitchBendRange=2;
 	}
 	regWriteQueue = {};
 	rateConvRemainder = 0;
+	mandatoryWait = 0;
+	inProgress=0;
 	
 	bool DAWsampleRateChanged = false;
 	
@@ -240,7 +205,7 @@ int YM2151::resetInternalState(double rate, bool fullReset){
 			}
 			if (std::holds_alternative<std::unique_ptr<opm_t>>(emuCorePtrVrnt)){
 				if (!std::get<std::unique_ptr<opm_t>>(emuCorePtrVrnt)){
-					emuCorePtrVrnt = std::unique_ptr<opm_t>(new opm_t);  // TODO: is this correct?
+					emuCorePtrVrnt = std::unique_ptr<opm_t>(new opm_t);
 				}
 			} else {
 				emuCorePtrVrnt = std::unique_ptr<opm_t>(new opm_t); 
@@ -248,7 +213,6 @@ int YM2151::resetInternalState(double rate, bool fullReset){
 			opm_t* tempPtr = std::get<std::unique_ptr<opm_t>>(emuCorePtrVrnt).get();
 			OPM_Reset(tempPtr, opm_flags_none);
 			printf("YM2151: Nuked_OPM emucore initialized. %p\n", tempPtr);
-			// any necessary register writes go here.
 			break;
 		}
 		default:
@@ -284,6 +248,10 @@ int YM2151::resetInternalState(double rate, bool fullReset){
 			}
 		}
 	}
+	
+	if (clock == 0)
+		clock = 4000000;
+	printf("clock: %u\n", clock);
 	
 	return 0;
 }
@@ -323,7 +291,6 @@ std::array<uint8_t, 3> YM2151::midiNoteAndPitchBend2ymNoteOctaveKeyFrac(uint8_t 
 		if (midiPitchBend == MIDI_PITCH_CENTER) {
 			return output;
 		} else {
-			// float bendSemitones = ((float)midiPitchBend - (float)MIDI_PITCH_CENTER) * ((float)pitchBendRange / MIDI_PITCH_CENTER); // if pitchBendRange is 2, this will be a number between -2 and +2.
 			float bendSemitones = ((float)midiPitchBend - (float)MIDI_PITCH_CENTER /*subtract center value from pitch bend value, so that a positive represents going up and a negative represents going down*/) / (MIDI_PITCH_CENTER /*used to represent the max amount that that a centered pitch can be increased or decreased by*/ / (float)pitchBendRange); // if pitchBendRange is 2, this will be a number between -2 and +2.
 			if (midiPitchBend > MIDI_PITCH_CENTER) {
 				std::array<uint8_t, 2> noteAndOctave = midiNoteToYM2151noteAndOctave(midiNote + floor(bendSemitones)); // first, recalc noteAndOctave to account for a bendSemitones >= 1.
@@ -377,12 +344,13 @@ std::vector<std::array<float, 2>> YM2151::processFrame(std::vector<midiMessage>&
 	// printf("YM2151::processFrame\n"); // running successfully
 	std::array<bool, YM2151_MAX_CHANNELS> noteOn={false}; // a note on was sent at this position
 	for (uint32_t evI=0; evI<curFrameMidiEvs.size(); evI++) { // TODO: because curFrameMidiEvs doesn't need to be modified, use a For Each loop instead.
-		// TODO: make this plugin compatible with almost all VOPMex extended mode midi messages. Support for VOPM and VOPMex compatibility mode, and support for register accurate non-inverted ranges for Total Level (unintuitive range where 0 is loud) and others, will be indefinitely delayed.
+		// this plugin is compatible with almost all VOPMex extended mode midi messages. 
+		// Features that won't be supported: Support for VOPM and VOPMex compatibility mode, and support for register accurate non-inverted ranges for Total Level (unintuitive range where 0 is loud) and others, enhancements included in VOPMex that aren't accurate to the YM2151 (example: software LFO)
 		uint8_t midiMessageType = curFrameMidiEvs[evI].statusByte & 0xF0; // the 4 least significant bits of the status byte contain the channel. Discard them to get just the midi event type
 		
 		uint8_t channel=0xFF;
 		channel = (curFrameMidiEvs[evI].statusByte) & 0x0F; // https://michd.me/jottings/midi-message-format-reference/
-		if (channel > 7) // if channel is higher than the number of channels the YM2151 has, don't process this event and skip to the next.
+		if (channel > (YM2151_MAX_CHANNELS - 1)) // if channel is higher than the number of channels the YM2151 has, don't process this event and skip to the next.
 			continue;
 
 		// convert midi event to register write
@@ -411,6 +379,12 @@ std::vector<std::array<float, 2>> YM2151::processFrame(std::vector<midiMessage>&
 								}
 								break;
 							}
+							case 0x00: // this commands are global commands defined in plugin-core.cpp.
+							case 0x7F:
+								break;
+							default:
+								printf("Unknown YM2151 sysex command 0x%02X.\n", sysexData[5]);
+								break;
 						}
 					}
 				}
@@ -420,8 +394,8 @@ std::vector<std::array<float, 2>> YM2151::processFrame(std::vector<midiMessage>&
 			case 0xB0: // MIDI_MSG_CONTROLLER
 				switch (curFrameMidiEvs[evI].dataBytes[0]){
 					case 1:{ // LFOfreq MSB
-						uint8_t opmVal = handleCommonOpParam(1, false, curFrameMidiEvs[evI].dataBytes);
-						LFOfreq = (opmVal << 7) | (LFOfreq & 0x7F);
+						uint8_t opmVal = (curFrameMidiEvs[evI].dataBytes[1] & 1) << 7;
+						LFOfreq = (opmVal) | (LFOfreq & 0x7F);
 						writeReg(0x18, LFOfreq);
 						//printf("LFOfreq: %u\n", LFOfreq);
 						break;
@@ -468,6 +442,13 @@ std::vector<std::array<float, 2>> YM2151::processFrame(std::vector<midiMessage>&
 						//printf("pan[channel %u]: %u\n", channel, pan[channel]);
 						break;
 					}
+					case 12:{ // LFOwaveform
+						uint8_t opmVal = handleCommonOpParam(2, false, curFrameMidiEvs[evI].dataBytes);
+						writeReg(0x1B, opmVal);
+						LFOwaveform = opmVal;
+						//printf("LFOwaveform: %u\n", LFOwaveform);
+						break;
+					}
 					case 14:{ // con
 						uint8_t opmVal = handleCommonOpParam(3, false, curFrameMidiEvs[evI].dataBytes);
 						writeReg(
@@ -492,13 +473,6 @@ std::vector<std::array<float, 2>> YM2151::processFrame(std::vector<midiMessage>&
 					case 17:
 					case 18:
 					case 19:{ // totalLevel
-						/*
-						uint8_t op = curFrameMidiEvs[evI].dataBytes[0] - 16;
-						op = swap2and3(op);
-						uint8_t totalLevel = curFrameMidiEvs[evI].dataBytes[1];
-						uint8_t TLregIn = 0x7F - totalLevel;
-						writeReg(0x60 + channel + op * 8, TLregIn);
-						*/
 						uint8_t baseCC = 16;
 						uint8_t op = curFrameMidiEvs[evI].dataBytes[0] - baseCC;
 						uint8_t opmVal = handleCommonOpParam(7, true, curFrameMidiEvs[evI].dataBytes);
@@ -528,7 +502,7 @@ std::vector<std::array<float, 2>> YM2151::processFrame(std::vector<midiMessage>&
 					case 24:
 					case 25:
 					case 26:
-					case 27:{ // detune1 // TODO: is detune1 register signed or unsigned????
+					case 27:{ // detune1
 						uint8_t baseCC = 24;
 						uint8_t op = curFrameMidiEvs[evI].dataBytes[0] - baseCC;
 						uint8_t opmVal = handleCommonOpParam(3, false, curFrameMidiEvs[evI].dataBytes);
@@ -725,7 +699,6 @@ std::vector<std::array<float, 2>> YM2151::processFrame(std::vector<midiMessage>&
 			case 0x80:{ // MIDI_MSG_NOTE_OFF
 				//printf("MIDI_MSG_NOTE_OFF. channel: %u.\n", channel);
 				if (noteOn[channel]==false && curFrameMidiEvs[evI].dataBytes[0] == lastMidiNote[channel]){ // This noteOn variable only tracks if a noteOn has been sent at this exact time. If a Note On and a Note Off occur at the same time on the same channel, the Note On should take priority. If this note-off message is for a different note than the most recently played note (trailing note end), then don't send a note-off to the OPM.
-					// uint8_t SNCNregIn = ((opMask[channel] & 0xF) << 3) | (channel & 0b111);
 					uint8_t SNCNregIn = 0x00 | (channel & 0b111);
 					writeReg(0x08, SNCNregIn);
 					//printf("MIDI_MSG_NOTE_OFF. channel: %u, SNCNregIn: %u.\n", channel, SNCNregIn);
@@ -753,9 +726,8 @@ std::vector<std::array<float, 2>> YM2151::processFrame(std::vector<midiMessage>&
 			}
 			case 0xE0:{ // MIDI_MSG_PITCH
 				//printf("MIDI_MSG_PITCH. note: %u, channel: %u.\n", curFrameMidiEvs[evI].dataBytes[0], channel);
-				//uint8_t pitchBend = curFrameMidiEvs[evI].dataBytes[0];
 				uint16_t pitchBend = (((uint16_t)curFrameMidiEvs[evI].dataBytes[1] & 0x7F)<<7) | (curFrameMidiEvs[evI].dataBytes[0] & 0x7F);
-				if (pitchBend != lastMidiPitchBend[channel]){
+				if (pitchBend != lastMidiPitchBend[channel]){ // ?
 					std::array<uint8_t, 3> noteOctaveKeyfrac = midiNoteAndPitchBend2ymNoteOctaveKeyFrac(lastMidiNote[channel], pitchBend);
 					uint8_t OCTNOTEregIn = ((noteOctaveKeyfrac[1] & 0b111) << 4) | (noteOctaveKeyfrac[0] & 0xF);
 					writeReg(0x28 + channel, OCTNOTEregIn);
@@ -770,15 +742,11 @@ std::vector<std::array<float, 2>> YM2151::processFrame(std::vector<midiMessage>&
 		}
 	}
 	
-	// run the emulator for one audio frame, then send the output to the DAW
-	//float outputL = 0;
-	//float outputR = 0;
+	// run the emulator, then send the output to the DAW
 	std::vector<std::array<float, 2>> output = {};
 	std::vector<std::array<int16_t, 2>> output16 = {};
-	// TODO: rate conversion sounds awful. Fix it. It is impossible to do rate conversion by only going sample by sample. Rate conversion has to be done with an entire audio block, and the value of every individual sample needs to be adjusted. I need to rewrite much of this plugin's structure, so that each soundchip returns audio in blocks rather than single samples. As for this YM2151 core cpp, I might be able to keep the logic that clocks the OPM a certain number of times for each DAW frame to go at roughly the same speed as the DAW; but instead of using this logic for audio, it should ONLY be used to write to the OPM's registers at the correct time. For audio, I should capture every single sample the opm generates every time renderSample() is run, and store them all in an audio block; I will return this audio block to the generic plugin core, where it will use a rate conversion library to convert the audio block from 62500 Hz (or whatever the OPM's sample rate currently is) to 44100 Hz (or whatever the DAW's sample rate currently is).
 	if (numOfEmuSamplesInOneDawSample >= 1){
 		for (double i = numOfEmuSamplesInOneDawSample; i >= 1; i--){
-			//output16 = renderSample();
 			output16.push_back(renderSample());
 		}
 	}
@@ -789,13 +757,6 @@ std::vector<std::array<float, 2>> YM2151::processFrame(std::vector<midiMessage>&
 		}
 		rateConvRemainder = (rateConvRemainder - floor(rateConvRemainder));
 	}
-	/*
-	if (output16.first != 0 || output16.second != 0){
-		printf("output16 is not 0\n");
-	}
-	*/
-	//outputL = (float)output16.first / (float)32768;
-	//outputR = (float)output16.second / (float)32768;
 	unsigned int output16size = output16.size();
 	output.resize(output16size); // might improve performance. .reserve() does NOT work here, because unlike in other high-level programming languages like JavaScript, myVector[3]=1 will *never* add new elements to the vector; it just writes into an area of memory, without updating the vector's size and other properties.
 	for (int i=0; i<output16size; i++){

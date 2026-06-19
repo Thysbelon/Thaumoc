@@ -13,3 +13,5 @@ temp/
 windows-build/
 src/clap/*
 concept.txt
+Makefile-old
+*.clap

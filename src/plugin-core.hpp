@@ -9,6 +9,9 @@
 #include <utility>
 #include <memory>
 #include <array>
+#include "submodules/libsamplerate/include/samplerate.h"
+
+#define MAX_BLOCK_ARRAY_SIZE 4096
 
 enum SoundChipID {
 	ID_SN76489,
@@ -68,10 +71,11 @@ struct midiMessage { // the code for specific plugin standards should convert th
 class SoundChip {
 public:
 	virtual ~SoundChip() = default;
-	// int ID = 0;
 	SoundChipID ID = ID_BLANK;
-	//double sampleRate = 0;
+	double emuSampleRate = 0;
+	uint32_t clock = 0;
 	virtual int resetInternalState(double rate = 0, bool fullReset = false){printf("base SoundChip class resetInternalState\n"); return 0;}
+	//bool calculateDoRateConvert();
 	virtual std::vector<std::array<float, 2>> processFrame(std::vector<midiMessage>& curFrameMidiEvs){
 		std::array<float, 2> tempArray = {0, 0};
 		std::vector<std::array<float, 2>> tempVector = {tempArray};
@@ -84,7 +88,10 @@ public:
 struct ThaumocCore { // The part of the plugin that is standard agnostic
 	std::unique_ptr<SoundChip> chipCore;
 	double sampleRate;
-	int curMidiPitchBendRange; // defaults to a range of 2 semitones above and below (total of 4) (curMidiPitchBendRange=2).
+	bool doRateConvert;
+	SRC_STATE* resamplerState;
+	float ThaumocOutAuBlockArray[MAX_BLOCK_ARRAY_SIZE]; // These need to be in a constant location for the resampler to function properly.
+	float outputInterleavedArray[MAX_BLOCK_ARRAY_SIZE];
 };
 
 void resetInternalState(ThaumocCore* self, double rate = 0, bool fullReset = false);
@@ -95,3 +102,5 @@ uint8_t convertMidiValToRange(uint8_t inMidiVal, uint8_t outValMax);
 
 // process function. This is run for each frame in the current audio block. Hopefully this works with most plugin standards
 std::vector<std::array<float, 2>> processFrame(ThaumocCore* self, std::vector<midiMessage>& curFrameMidiEvs);
+
+void renderAudioBlock(std::vector<std::vector<midiMessage>>& allFramesMidiEvs, const uint32_t frameCount, float* outputL, float* outputR, ThaumocCore* self); // Does rate conversion.

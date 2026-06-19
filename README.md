@@ -2,90 +2,203 @@
 
 A virtual instrument in CLAP format that emulates various sound chips and converts Midi events into sound chip register writes.
 
+This plugin is controlled entirely with midi commands.
+
+Compatible midi files can be obtained by using [vgm-to-midi-converter](https://github.com/Thysbelon/vgm-to-midi-converter)
+
+## How to Download
+Downloads are in the Releases section of this page.
+
 ## Midi Event Reference
 
-- SysEx:  
-	A sysex message at the start of Midi data is used to select which sound chip that an instance of Thaumoc should emulate. They use the following format (hexadecimal bytes):
-	```c
-	F0 // sysex starting byte
-	00 43 16 // "Manufacturer ID" for Thysbelon plugins
-	08 // ID for Thaumoc
-	03 // The ID of the sound chip to use
-	00 // The ID of the command to use on the sound chip. "00" is the command to initialize the sound chip, and set that chip as the chip that Thaumoc should emulate.
-	F7 // sysex end byte
-	```  
-	Line breaks have been added for clarity; line breaks are optional.
-	Here is a table of all of the sound chip IDs:
-	```c
-	0: SN76489
-	1: YM2413
-	2: YM2612
-	3: YM2151
-	4: SegaPCM
-	5: RF5C68
-	6: YM2203
-	7: YM2608
-	8: YM2610 // or YM2610B
-	9: YM3812
-	A: YM3526
-	B: Y8950
-	C: YMF262
-	D: YMF278B
-	E: YMF271
-	F: YMZ280B
-	10: RF5C164
-	11: PWM
-	12: AY8910
-	13: GB_DMG
-	14: NES_APU
-	15: MultiPCM
-	16: uPD7759
-	17: MSM6258
-	18: MSM6295
-	19: K051649
-	1A: K054539
-	1B: HuC6280
-	1C: C140
-	1D: K053260
-	1E: Pokey
-	1F: QSound
-	20: SCSP
-	21: WonderSwan
-	22: VSU
-	23: SAA1099
-	24: ES5503
-	25: ES5506
-	26: X1_010
-	27: C352
-	28: GA20
-	29: Mikey
-	7F: BLANK
-	```
+### All Soundchips
+
+#### SysEx:
+
+A sysex message at the start of Midi data is used to select which sound chip that an instance of Thaumoc should emulate.
+
+They use the following format (hexadecimal bytes):
+
+```c
+F0 // sysex starting byte
+00 43 16 // "Manufacturer ID" for Thysbelon plugins
+08 // ID for Thaumoc
+03 // The ID of the sound chip to use
+00 // The ID of the command to use on the sound chip. "00" is the command to initialize the sound chip, and set that chip as the chip that Thaumoc should emulate.
+F7 // sysex end byte
+```
+
+Line breaks have been added for clarity; line breaks are optional.
+
+Here is a table of all of the sound chip IDs:
+
+| ID | Soundchip           |
+|----|---------------------|
+| 00 | SN76489             |
+| 01 | YM2413              |
+| 02 | YM2612              |
+| 03 | YM2151              |
+| 04 | SegaPCM             |
+| 05 | RF5C68              |
+| 06 | YM2203              |
+| 07 | YM2608              |
+| 08 | YM2610 (or YM2610B) |
+| 09 | YM3812              |
+| 0A | YM3526              |
+| 0B | Y8950               |
+| 0C | YMF262              |
+| 0D | YMF278B             |
+| 0E | YMF271              |
+| 0F | YMZ280B             |
+| 10 | RF5C164             |
+| 11 | PWM                 |
+| 12 | AY8910              |
+| 13 | GB_DMG              |
+| 14 | NES_APU             |
+| 15 | MultiPCM            |
+| 16 | uPD7759             |
+| 17 | MSM6258             |
+| 18 | MSM6295             |
+| 19 | K051649             |
+| 1A | K054539             |
+| 1B | HuC6280             |
+| 1C | C140                |
+| 1D | K053260             |
+| 1E | Pokey               |
+| 1F | QSound              |
+| 20 | SCSP                |
+| 21 | WonderSwan          |
+| 22 | VSU                 |
+| 23 | SAA1099             |
+| 24 | ES5503              |
+| 25 | ES5506              |
+| 26 | X1_010              |
+| 27 | C352                |
+| 28 | GA20                |
+| 29 | Mikey               |
+| 7F | BLANK               |
+
+The list of global sysex commands is as follows (using YM2151 as an example):
+- Initialize chip: `F0 00 43 16 08 03 00 F7`
+- Set clock speed of chip:   
+	4000000 Hz example: `F0 00 43 16 08 03 7F 04 00 00 00 00 00 00 F7`  
+	3579545 Hz example: `F0 00 43 16 08 03 7F 03 05 07 09 05 04 05 F7`
+
+Soundchips that can have their clock speed changed:
+- YM2151
+
+### YM2151
+
+The YM2151 soundchip is also known as the OPM.
+
+Thaumoc does not have a user interface or extensive documentation. [Furnace](https://github.com/tildearrow/furnace)'s user interface and documentation can be a useful tool for learning about the OPM.
+
+The YM2151 core of Thaumoc is designed to be compatible with almost all VOPMex extended mode midi messages.
+
+Features of VOPMex that will not be supported: VOPM and VOPMex compatibility mode, register accurate non-inverted ranges for Total Level (unintuitive range where 0 is loud) and others, enhancements included in VOPMex that aren't accurate to the YM2151 (examples: software LFO, LFO delay).
+
+- Sysex:  
+	Set the emulator core to "ymfm" (default, fast): `F0 00 43 16 08 03 01 F7`  
+	Set the emulator core to "Nuked-OPM" (accurate): `F0 00 43 16 08 03 02 F7`
+- Midi Note On:  
+	Changes pitch and sends a "note-on" event to the OPM if velocity is greater than or equal to 64; if not, the note will only change pitch.
+- Midi Note Off:  
+	If the end of a note does not overlap with the start of the next note, a Midi Note Off will send a note-off event to the OPM.
+- Pitch Bend:  
+	Changes the pitch of a channel without sending a note-on.
+- LFO Frequency (CC01 and CC33):  
+	A 14-bit combined Control Change. CC01 is the MSB and CC33 is the LSB. Sets the frequency (speed) of LFO, which controls vibrato and tremolo. Global (set for entire chip, *not* per channel).
+- LFO Phase Modulation Depth (CC02):   
+	Mutually exclusive with LFO Amplitude Modulation Depth. Using this CC02 will enable LFO PMD and disable LFO AMD. Global.
+- LFO Amplitude Modulation Depth (CC03):   
+	Mutually exclusive with LFO Phase Modulation Depth. Using this CC03 will enable LFO AMD and disable LFO PMD. Global.
+- Pan (CC10):  
+	Pans the channel to the left ear, right ear, or center. The YM2151's channels can only be hard panned or centered. Per channel.
+- LFO Waveform (CC12):  
+	Sets the waveform to use for LFO.  
+	Thresholds (from min to max, the value at which the Midi Control Change will start selecting this waveform):  
+	0: Saw, 32: Square, 64: Triangle, 96: Noise.  
+	Global.
+- Operator Connections (CC14):  
+	Determines how a channel's operators will be connected to each other. [Image that demonstrates how the operators connect for each option](https://upload.wikimedia.org/wikipedia/commons/a/ae/FM_4-Op_Algorithm.png).  
+	Thresholds: 0, 16, 32, 48, 64, 80, 96, 112. Per channel.
+- Feedback Level (CC15): Per channel.
+- Total Level (CC16-19):  
+	Sets the volume of a single operator. Each channel has four operators. The exact CC used determines which operator is affected; in this case, CC16-19 selects operators 1-4 respectively.  
+	A high Total Level CC means that operator will be loud. A low Total Level CC means that operator will be quiet.  
+	Per operator.
+- Multiply (CC20-23): Per operator.
+- Detune1 (CC24-27): Per operator.
+- Detune2 (CC28-31): Per operator.
+- Key Scale (CC39-42):  
+	Determines how much a channel's volume envelope scales with the current note. Per operator.
+- Attack (CC43-46): Per operator.
+- Decay Rate 1 (CC47-50): Per operator.
+- Decay Rate 2 (CC51-54): Per operator.
+- Decay Level (CC55-58): Per operator.
+- Release Rate (CC59-62): Per operator.
+- AMS Enable (CC70-73): Per operator.
+- LFO Force Reset (CC74):  
+	Use CC74 with a value of 127 (max) to begin the reset, then use CC74 with a value of 0 (min) to finish the reset. Global.
+- LFO Phase Modulation Sensitivity (CC75): Per channel.
+- LFO Amplitude Modulation Sensitivity (CC76): Per channel.
+- Noise Enable (CC80): Global.
+- Pitch Bend Range (CC81):  
+	This Midi Control Change is not equivalent to any YM2151 register. This CC determines how much a midi pitch bend can change the pitch. For example, at the default pitch bend range of 2, a midi pitch bend set to the maximum value will pitch a note up by 2 semitones. Global.
+- Noise Frequency (CC82): Global.
+- Operator Mask (CC93):  
+	Determines which operators to send a note-on event to during a midi note-on.  
+	This CC contains a bitmask value in binary format. The leftmost 4 digits of the CC's value in binary determine which of the four operators are on. Examples:  
+	- A CC93 value of 120 will turn on all operators	(binary view of 120: 1111000)
+	- A CC93 value of 8 will only turn on operator 1	(binary view of 8:	0001000)
+	- A CC93 value of 16 will only turn on operator 3	(binary view of 16:	0010000)
+	- A CC93 value of 32 will only turn on operator 2	(binary view of 32:	0100000)
+	- A CC93 value of 64 will only turn on operator 4	(binary view of 64:	1000000)
+	Per channel.
 
 ### Game Boy APU
 
-- SysEx:  
-	Contains all of the wavetable data used in a song. This event should be placed at the start of a midi file.  
-	The wave data consists of values from 0x00 to 0x0F.  
-	example of a new format sysex message that contains two waves (line breaks added.):  
-	```c
-	F0 // sysex starting byte
-	00 43 16 // "Manufacturer ID" for Thysbelon plugins
-	08 // ID for Thaumoc
-	13 // Game Boy sound chip ID
-	01 // Wavetable command ID
-	0F 0F 0F 0F 0F 0D 0B 08 05 03 01 00 00 00 00 00 00 00 00 00 00 01 03 05 08 0B 0D 0F 0F 0F 0F 0F // wave 1 data
-	00 00 00 00 00 00 00 00 00 00 00 00 0F 0F 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0F 0F 00 00 // wave 2 data
-	F7 // sysex end byte
-	```  
-	example of an old format sysex message that contains two waves:  
-	```
-	F0
-	0F 0F 0F 0F 0F 0D 0B 08 05 03 01 00 00 00 00 00 00 00 00 00 00 01 03 05 08 0B 0D 0F 0F 0F 0F 0F 
-	00 00 00 00 00 00 00 00 00 00 00 00 0F 0F 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0F 0F 00 00 
-	F7
-	```  
-	The plugin doesn't have a user interface, so I recommend using [Furnace](https://github.com/tildearrow/furnace)'s wavetable editor to create waves, then copy and paste the hexadecimal representation of the wave data into a midi sysex message.
+#### Sysex
+
+Contains all of the wavetable data used in a song. This event should be placed at the start of a midi file.
+
+The wave data consists of values from 0x00 to 0x0F.
+<!--
+example of a new format sysex message that contains two waves (line breaks added.):
+
+```c
+F0 // sysex starting byte
+00 43 16 // "Manufacturer ID" for Thysbelon plugins
+08 // ID for Thaumoc
+13 // Game Boy sound chip ID
+01 // Wavetable command ID
+0F 0F 0F 0F 0F 0D 0B 08 05 03 01 00 00 00 00 00 00 00 00 00 00 01 03 05 08 0B 0D 0F 0F 0F 0F 0F // wave 1 data
+00 00 00 00 00 00 00 00 00 00 00 00 0F 0F 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0F 0F 00 00 // wave 2 data
+F7 // sysex end byte
+```
+
+example of an old format sysex message that contains two waves:
+
+```
+F0
+0F 0F 0F 0F 0F 0D 0B 08 05 03 01 00 00 00 00 00 00 00 00 00 00 01 03 05 08 0B 0D 0F 0F 0F 0F 0F 
+00 00 00 00 00 00 00 00 00 00 00 00 0F 0F 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0F 0F 00 00 
+F7
+```
+-->
+example of a sysex message that contains two waves:
+
+```
+F0
+0F 0F 0F 0F 0F 0D 0B 08 05 03 01 00 00 00 00 00 00 00 00 00 00 01 03 05 08 0B 0D 0F 0F 0F 0F 0F 
+00 00 00 00 00 00 00 00 00 00 00 00 0F 0F 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0F 0F 00 00 
+F7
+```
+
+The plugin doesn't have a user interface, so I recommend using [Furnace](https://github.com/tildearrow/furnace)'s wavetable editor to create waves, then copy and paste the hexadecimal representation of the wave data into a midi sysex message.
+
+#### Other Midi Events
+
 - Midi Note On:  
 	This midi event affects multiple GB registers:  
 	- Sets the pitch to the pitch of the note
@@ -127,44 +240,46 @@ A virtual instrument in CLAP format that emulates various sound chips and conver
 
 ## Usage Tips
 
-### Disable Midi Reset on Playback Start, Stop, and Skip in your DAW
+### All Soundchips
+
+#### Disable Midi Reset on Playback Start, Stop, and Skip in your DAW
 
 Thaumoc doesn't have a user interface, it relies on Midi messages to set all of its settings. Because of this, it is important to disable any Midi Reset features in a DAW so that the midi messages sent to Thaumoc match up with the Midi messages you are sending.
-
+<!--
 If you do want to do a Midi Reset, please use the GM Reset universal sysex:  
 ```
 F0 7E 7F 09 01 F7
 ```
+-->
 
-### How to Disable Attack on Notes / Play Legato
+#### How to Disable Attack on Notes / Play Legato
 
-If you want to smoothly play many notes in succession, without resetting the envelope, as if all of the notes were a single note with pitch bend, this tip will be helpful.
+If you want to smoothly play many notes in succession, as if all of the notes were a single note with pitch bend, this tip will be helpful.
 
-Set the velocity of all but the first note in the legato sequence to less than half (velocity < 64); this disables re-triggering the Game Boy channel on a note on. Then, select the note ends of every note in the legato sequence and extend them slightly so that the notes overlap each other; this plugin usually silences the Game Boy channel during a Midi Note Off event, overlapping the notes will disable that silencing, the overlapping notes will not play two notes at once because each channel of the Game Boy is monophonic.
+Set the velocity of all but the first note in the legato sequence to less than half (velocity < 64), this disables sending a note-on event to the emulated soundchip.
 
-### Close Notes Silencing Each Other
+Then, select the note ends of every note in the legato sequence and extend them slightly so that the notes overlap each other, overlapping the notes will disable sending a note-off event to the emulated soundchip;   
+the overlapping notes will not play two notes at once because most soundchips have monophonic channels.
 
-If, when editing the song, you notice that notes right next to eachother seem to be silencing eachother, try zooming in very closely; you'll likely see a very small overlap between the two notes. Remove this overlap so the notes will play properly.
+Soundchips that support this method of legato:
+- Game Boy APU
+- YM2151
 
-### Notes Don't End When They Should When Using CLAP Plugin
-
-I've noticed that the CLAP version of the plugin may not properly end the note when the note off message has a velocity of 0 or undefined. To fix this, please edit your midi to set all note off velocity values to 127. 
-
-### Other
+#### Other
 
 [Please do not attempt to use this plugin in FL Studio](https://gist.github.com/Thysbelon/a69da7038e65023a29168d9ef449acda).
+
+<!--
+### YM2151
+
+WIP.
+-->
 
 ### Game Boy
 
 #### I Recommend Reading Game Boy APU Documentation
 
 Because this plugin converts midi events to Game Boy APU register writes, understanding how the Game Boy APU functions will be very helpful for making music using this plugin. Please read [Pan Docs' section on Game Boy Audio](https://gbdev.io/pandocs/Audio.html).
-
-#### You May Hear Loud Notes When Seeking Through a Song
-
-After a midi note off event, the plugin will silence that channel; however, if you seek to a large gap in between two notes, the plugin will "forget" that the channel should be silent right now and play a very loud note.  
-
-To work around this, it is recommended to manually silence the channel for long gaps in notes. You can manually silence a channel by setting volume (CC07) to 0; for all channels except wave, you will also need to set envelope direction (CC12) to 127 (to prevent an audio pop) and insert a short note (to trigger the channel so that the volume change is read).
 
 #### If Playback is Paused, the Wave Channel Will Be Inaudible On the Piano Roll
 
@@ -180,4 +295,5 @@ The last time I worked on the CLAP version of this plugin, I used [CLAP commit 6
 
 ## Credits
 
+- [ymfm by aaronsgiles](https://github.com/aaronsgiles/ymfm) and [Nuked-OPM by nukeykt](https://github.com/nukeykt/Nuked-OPM) which are used to emulate the YM2151.
 - This plugin uses [Furnace](https://github.com/tildearrow/furnace)'s Game Boy APU emulation core, which is itself derived from [SameBoy](https://github.com/LIJI32/SameBoy)'s APU emulation code.
