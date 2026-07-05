@@ -153,7 +153,7 @@ Features of VOPMex that will not be supported: VOPM and VOPMex compatibility mod
 	- A CC93 value of 8 will only turn on operator 1	(binary view of 8:	0001000)
 	- A CC93 value of 16 will only turn on operator 3	(binary view of 16:	0010000)
 	- A CC93 value of 32 will only turn on operator 2	(binary view of 32:	0100000)
-	- A CC93 value of 64 will only turn on operator 4	(binary view of 64:	1000000)
+	- A CC93 value of 64 will only turn on operator 4	(binary view of 64:	1000000)  
 	Per channel.
 
 ### Game Boy APU
@@ -186,7 +186,7 @@ F0
 F7
 ```
 -->
-example of a sysex message that contains two waves:
+example of a simple sysex message that contains two waves:
 
 ```
 F0

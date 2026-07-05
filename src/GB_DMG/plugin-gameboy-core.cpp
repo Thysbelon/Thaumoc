@@ -12,79 +12,6 @@
 #include "plugin-gameboy-core.hpp"
 
 // helper functions of gb plugin
-int GB_DMG::resetInternalState(double rate, bool fullReset){ // TODO: when fullReset == false, rewrite all user set parameters to the registers. This will require tracking more things in GB_DMG. eg pulse width.
-	printf("GB_DMG resetInternalState. fullReset: %d\n", fullReset);
-	
-	if (fullReset){
-		for (int i=0; i<4; i++){
-			userVol[i]=0x0F; // GB format!
-			userEnvLen[i]=0; 
-			userEnvDirec[i]=0; // an env direc of "up" and an env length of 0 leads to volume weirdness.
-			userSoundLen[i]=0;
-			lastMidiNote[i]=0xFF;
-			lastMidiPitchBend[i]=0x2000; // center.
-		}
-		userVol[2]=1; // wave channel uses a different format for volume.
-		curWaveIndex = 0;
-		curWaveIndexLSB = 0;
-		curWaveIndexMSB = 0;
-	}
-	
-	memset(&(gb),0,sizeof(GB_gameboy_t));
-	if (curModel)
-		gb.model = curModel;
-	GB_apu_init(&(gb));
-	if (curModel)
-		gb.model = curModel; // ?
-	if (rate) {
-		printf("DAW sample rate: %lf\n", rate);
-		GB_set_sample_rate(&(gb),(unsigned)(int)round(rate));
-		emuSampleRate = rate; // this is only used to tell the plugin-core to not rate convert Game Boy.
-	} else { // ?
-		printf("Warning: GB sample rate not set!\n");
-	}
-	GB_set_highpass_filter_mode(&(gb), GB_HIGHPASS_ACCURATE); // the default mode is GB_HIGHPASS_OFF
-	GB_apu_write(&(gb), GB_IO_NR10, 0); // disable square 1 pitch sweep.
-	GB_apu_write(&(gb), GB_IO_NR52, 0x8f); // Power on APU. writing to bits 3-0 of this register *shouldn't* do anything because those bits are read only, but some emulators require them to be written to in order to enable channels.
-	GB_apu_write(&(gb), GB_IO_NR51, 0xFF); // Enable all channels and set panning to center.
-	GB_apu_write(&(gb), GB_IO_NR50, 0x77); // set master volume to max.
-	
-	//set env. Set volume to max, set envelope direction to down (decrease volume), and set envelope length to 0 (disables envelope).
-	GB_apu_write(&(gb), GB_IO_NR12, 0xF0);
-	GB_apu_write(&(gb), GB_IO_NR22, 0xF0);
-	GB_apu_write(&(gb), GB_IO_NR32, 0b01 << 5); // ?
-	GB_apu_write(&(gb), GB_IO_NR42, 0xF0);
-	// trigger channel
-	GB_apu_write(&(gb), GB_IO_NR14, 0x80);
-	GB_apu_write(&(gb), GB_IO_NR24, 0x80);
-	GB_apu_write(&(gb), GB_IO_NR34, 0x80);
-	GB_apu_write(&(gb), GB_IO_NR44, 0x80);
-		
-	GB_advance_cycles(&(gb), 0xFF); // TODO: reduce this cycle number to improve performance slightly.
-		
-	// trigger channel again with 0 vol. This shouldn't mess up the user playing notes, because this is the same state as after a note off.
-	// Envelope settings are: Volume 0, envelope direction up, and envelope length 0.
-	// Setting all envelope settings except envelope direction to 0 is the best way to mute a channel without powering off the channel's DAC (powering off the channel's DAC would cause a pop sound).
-	GB_apu_write(&(gb), GB_IO_NR12, 8);
-	GB_apu_write(&(gb), GB_IO_NR22, 8);
-	GB_apu_write(&(gb), GB_IO_NR32, 0);
-	GB_apu_write(&(gb), GB_IO_NR42, 8);
-	GB_apu_write(&(gb), GB_IO_NR14, 0x80);
-	GB_apu_write(&(gb), GB_IO_NR24, 0x80);
-	GB_apu_write(&(gb), GB_IO_NR34, 0x80);
-	GB_apu_write(&(gb), GB_IO_NR44, 0x80);
-	
-	// advance past APU pop
-	for (int i=0; i<0xFFFF; i++){
-		GB_advance_cycles(&(gb), 0xFF);
-		if (gb.apu_output.final_sample.left == 0) break;
-		if (i==0xFFFF-1) printf("loop never broke\n");
-	}
-	
-	// I and users should avoid anything that turns the channel off. It will cause the next note played to be too loud
-	return 0;
-}
-
 static uint16_t midiNoteAndPitchBend2gbPitch(uint8_t midiNote, uint16_t midiPitchBend, uint8_t channel, std::array<uint8_t, 127>& NOISE_PITCH_LIST){
 	if (midiNote == 0xFF) return 0;
 	uint8_t const noteC2=36; // midi note number
@@ -177,6 +104,117 @@ std::array<uint8_t, 127> GB_DMG::setUpNoisePitchList(){
 	return temp_NOISE_PITCH_LIST;
 }
 
+void GB_DMG::writeWaveToAPU(){
+	uint8_t channel = 2;
+	if (legacyCC21onlyWaveIndexSelector == false) curWaveIndex = ((uint16_t)(curWaveIndexMSB) << 7) | curWaveIndexLSB;
+	else curWaveIndex = curWaveIndexMSB;
+	printf("curWaveIndex: %u\n", curWaveIndex);
+	
+	GB_apu_write(&(gb), GB_IO_NR30, 0); // turn off DAC
+	GB_advance_cycles(&(gb), 1); // TODO: check if advancing cycles here can mess up other channels.
+	for (uint8_t samplePairI=0; samplePairI<16; samplePairI++) { // write to wave ram
+		GB_apu_write(&(gb), GB_IO_WAV_START+samplePairI, songWaveArray[curWaveIndex][samplePairI]);
+	}
+	GB_advance_cycles(&(gb), 1);
+	GB_apu_write(&(gb), GB_IO_NR30, 0b10000000); // turn on DAC
+	GB_advance_cycles(&(gb), 1);
+	uint16_t newPitch = midiNoteAndPitchBend2gbPitch(lastMidiNote[channel], lastMidiPitchBend[channel], channel, NOISE_PITCH_LIST); // pitch is write-only. rewrite pitch so it isn't lost.
+	writeNewPitchToAPU(&(gb), newPitch, channel, true, 0xFF); // trigger channel
+}
+
+int GB_DMG::resetInternalState(double rate, bool fullReset){
+	printf("GB_DMG resetInternalState. fullReset: %d\n", fullReset);
+	
+	if (fullReset){
+		for (int i=0; i<GB_MAX_CHANNELS; i++){
+			userVol[i]=0x0F; // GB format!
+			userEnvLen[i]=0; 
+			userEnvDirec[i]=0; // an env direc of "up" and an env length of 0 leads to volume weirdness.
+			userSoundLen[i]=0;
+			lastMidiNote[i]=0xFF;
+			lastMidiPitchBend[i]=0x2000; // center.
+			userSoundLenEn[i]=0;
+			if (i<2) userDutyCycle[i]=0; // square channels only
+		}
+		userVol[2]=1; // wave channel uses a different format for volume.
+		curWaveIndex = 0;
+		curWaveIndexLSB = 0;
+		curWaveIndexMSB = 0;
+		userPan=0xFF; // fill with all 1 on fullReset
+		userSweepReg=0; // square one only
+		userNoiseLen=0; // noise channel only
+	}
+	
+	memset(&(gb),0,sizeof(GB_gameboy_t));
+	if (curModel)
+		gb.model = curModel;
+	GB_apu_init(&(gb));
+	if (curModel)
+		gb.model = curModel; // ?
+	if (rate) {
+		printf("DAW sample rate: %lf\n", rate);
+		GB_set_sample_rate(&(gb),(unsigned)(int)round(rate));
+		emuSampleRate = rate; // this is only used to tell the plugin-core to not rate convert Game Boy.
+	} else { // ?
+		printf("Warning: GB sample rate not set!\n");
+	}
+	GB_set_highpass_filter_mode(&(gb), GB_HIGHPASS_ACCURATE); // the default mode is GB_HIGHPASS_OFF
+	GB_apu_write(&(gb), GB_IO_NR10, 0); // disable square 1 pitch sweep.
+	GB_apu_write(&(gb), GB_IO_NR52, 0x8f); // Power on APU. writing to bits 3-0 of this register *shouldn't* do anything because those bits are read only, but some emulators require them to be written to in order to enable channels.
+	GB_apu_write(&(gb), GB_IO_NR51, 0xFF); // Enable all channels and set panning to center.
+	GB_apu_write(&(gb), GB_IO_NR50, 0x77); // set master volume to max.
+	
+	//set env. Set volume to max, set envelope direction to down (decrease volume), and set envelope length to 0 (disables envelope).
+	GB_apu_write(&(gb), GB_IO_NR12, 0xF0);
+	GB_apu_write(&(gb), GB_IO_NR22, 0xF0);
+	GB_apu_write(&(gb), GB_IO_NR32, 0b01 << 5); // ?
+	GB_apu_write(&(gb), GB_IO_NR42, 0xF0);
+	// trigger channel
+	GB_apu_write(&(gb), GB_IO_NR14, 0x80);
+	GB_apu_write(&(gb), GB_IO_NR24, 0x80);
+	GB_apu_write(&(gb), GB_IO_NR34, 0x80);
+	GB_apu_write(&(gb), GB_IO_NR44, 0x80);
+		
+	GB_advance_cycles(&(gb), 0xFF); // TODO: reduce this cycle number to improve performance slightly.
+		
+	// trigger channel again with 0 vol. This shouldn't mess up the user playing notes, because this is the same state as after a note off.
+	// Envelope settings are: Volume 0, envelope direction up, and envelope length 0.
+	// Setting all envelope settings except envelope direction to 0 is the best way to mute a channel without powering off the channel's DAC (powering off the channel's DAC would cause a pop sound).
+	GB_apu_write(&(gb), GB_IO_NR12, 8);
+	GB_apu_write(&(gb), GB_IO_NR22, 8);
+	GB_apu_write(&(gb), GB_IO_NR32, 0);
+	GB_apu_write(&(gb), GB_IO_NR42, 8);
+	GB_apu_write(&(gb), GB_IO_NR14, 0x80);
+	GB_apu_write(&(gb), GB_IO_NR24, 0x80);
+	GB_apu_write(&(gb), GB_IO_NR34, 0x80);
+	GB_apu_write(&(gb), GB_IO_NR44, 0x80);
+	
+	// advance past APU pop
+	for (int i=0; i<0xFFFF; i++){
+		GB_advance_cycles(&(gb), 0xFF);
+		if (gb.apu_output.final_sample.left == 0) break;
+		if (i==0xFFFF-1) printf("loop never broke\n");
+	}
+	
+	// I and users should avoid anything that turns the channel off. It will cause the next note played to be too loud
+	
+	if (fullReset == false){ // rewrite all user parameters to APU. Do not write envelope settings here because those will be rewritten to APU at the next note-on. Seems to work.
+		GB_apu_write(&(gb), GB_IO_NR51, userPan);
+		GB_apu_write(&(gb), GB_IO_NR10, userSweepReg);
+		writeWaveToAPU();
+		for (int i=0; i<GB_MAX_CHANNELS; i++){
+			uint16_t newPitch = midiNoteAndPitchBend2gbPitch(lastMidiNote[i], lastMidiPitchBend[i], i, NOISE_PITCH_LIST);
+			writeNewPitchToAPU(&(gb), newPitch, i, 0, userSoundLenEn[i]);
+			if (i<2) GB_apu_write(&(gb), GB_IO_NR11 + i*5, (userDutyCycle[i] << 6) | (userSoundLen[i] & 0b00111111));
+		}
+		uint8_t regVal = GB_apu_read(&(gb), GB_IO_NR43);
+		regVal &= 0b11110111; // remove noise width, keep pitch values.
+		regVal |= (userNoiseLen << 3);
+		GB_apu_write(&(gb), GB_IO_NR43, regVal);
+	}
+	return 0;
+}
+
 // gb helper functions end
 
 // process function. This is run for each frame in the current audio block. Hopefully this works with most plugin standards
@@ -210,38 +248,57 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 		switch (midiMessageType) {
 			case 0xF0: // SYSEX
 			{
-				printf("sysex message received. Collecting waves...\n");
-				
 				const uint32_t sysexSize = curFrameMidiEvs[evI].dataBytes.size();
 				printf("sysexSize: %u\n", sysexSize);
-				if (sysexSize < 32) {
-					printf("This sysex does not appear to be a simple Game Boy Wavetable command. Ignoring...\n");
-				} else {
+				if (sysexSize >= 6){
 					std::vector<uint8_t>& sysexData = curFrameMidiEvs[evI].dataBytes;
-				
-					for (uint16_t i=0; i<MAX_WAVES; i++){ // If I'm not resetting wave data during activate(), I need to reset it when a sysex message is received.
-						for (uint8_t i2=0; i2<16; i2++){
-							songWaveArray[i][i2]=0;
+					std::vector<uint8_t> sysexDataStartSlice(sysexData.begin(), sysexData.begin() + 5);
+					std::vector<uint8_t> testVector(THYSBELON_SYSEX_MANUFACTURER_ID, THYSBELON_SYSEX_MANUFACTURER_ID + 3);
+					testVector.push_back(THAUMOC_SYSEX_PLUGIN_ID);
+					testVector.push_back(ID_GB_DMG);
+					if (sysexDataStartSlice == testVector){ // Thaumoc sysex
+						switch (sysexData[5]){
+							case 0x01:{ // set waveIndex selector to CC21 only. Legacy mode.
+								legacyCC21onlyWaveIndexSelector = true;
+								break;
+							}
+							case 0x02:{ // set waveIndex selector to CC21 and CC53 combined 14-bit selector. Default mode.
+								legacyCC21onlyWaveIndexSelector = false;
+								break;
+							}
+							case 0x00: // these commands are global commands defined in plugin-core.cpp.
+							case 0x7F:
+								break;
+							default:
+								printf("Unknown GB_DMG sysex command 0x%02X.\n", sysexData[5]);
+								break;
 						}
-					}
+					} else if (sysexSize >= 32) { // simple wave sysex.
+						std::vector<uint8_t>& sysexData = curFrameMidiEvs[evI].dataBytes;
 					
-					bool breakImmediately=false; // I could use a goto instead, but this feels safer.
-					for (uint16_t waveI=0; waveI<MAX_WAVES; waveI++) {
-						printf("Wave %u:\n", waveI);
-						for (uint8_t samplePairI=0; samplePairI<16; samplePairI++) {
-							uint32_t samplePairFirstSysexI = ((uint32_t)waveI)*32+((uint32_t)samplePairI)*2; // index in the sysex data
-							uint32_t samplePairSecondSysexI = samplePairFirstSysexI+1;
-							if (sysexData[samplePairFirstSysexI]==0xF7 || sysexData[samplePairSecondSysexI]==0xF7 || samplePairSecondSysexI >= sysexSize) {breakImmediately=true; break;} // end of sysex
-							songWaveArray[waveI][samplePairI] = (sysexData[samplePairFirstSysexI] << 4) | sysexData[samplePairSecondSysexI];
-							printf("%02X ", songWaveArray[waveI][samplePairI]);
+						for (uint16_t i=0; i<MAX_WAVES; i++){ // If I'm not resetting wave data during activate(), I need to reset it when a sysex message is received.
+							for (uint8_t i2=0; i2<16; i2++){
+								songWaveArray[i][i2]=0;
+							}
 						}
-						if (breakImmediately==true) break;
-						printf("\n");
+						
+						bool breakImmediately=false; // I could use a goto instead, but this feels safer.
+						for (uint16_t waveI=0; waveI<MAX_WAVES; waveI++) {
+							printf("Wave %u:\n", waveI);
+							for (uint8_t samplePairI=0; samplePairI<16; samplePairI++) {
+								uint32_t samplePairFirstSysexI = ((uint32_t)waveI)*32+((uint32_t)samplePairI)*2; // index in the sysex data
+								uint32_t samplePairSecondSysexI = samplePairFirstSysexI+1;
+								if (sysexData[samplePairFirstSysexI]==0xF7 || sysexData[samplePairSecondSysexI]==0xF7 || samplePairSecondSysexI >= sysexSize) {breakImmediately=true; break;} // end of sysex
+								songWaveArray[waveI][samplePairI] = (sysexData[samplePairFirstSysexI] << 4) | sysexData[samplePairSecondSysexI];
+								printf("%02X ", songWaveArray[waveI][samplePairI]);
+							}
+							if (breakImmediately==true) break;
+							printf("\n");
+						}
+						printf("\nend of sysex\n");
+						//printf("sysexSize: %u\n", sysexSize);
 					}
-					printf("\nend of sysex\n");
-					//printf("sysexSize: %u\n", sysexSize);
 				}
-				
 			}
 				break;
 				
@@ -250,7 +307,7 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 				// msg[2] control value
 				switch (msg[1]){
 					case 7: // MIDI_CTL_MSB_MAIN_VOLUME
-						printf("MIDI_CTL_MSB_MAIN_VOLUME. value: %u, channel: %u.\n", msg[2], channel);
+						//printf("MIDI_CTL_MSB_MAIN_VOLUME. value: %u, channel: %u.\n", msg[2], channel);
 						regVal = GB_apu_read(&(gb), GB_IO_NR12 + channel*5);
 						regVal &= 0b00001111; // keep envDir and envLen
 						switch (channel){
@@ -293,6 +350,7 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 							regVal |= (0x10 << channel);
 						}
 						GB_apu_write(&(gb), GB_IO_NR51, regVal);
+						userPan = regVal;
 						break;
 					case 12: /*cc12 envelope direction*/
 						if (channel!=2) {
@@ -323,6 +381,7 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 						uint8_t soundLenEn = msg[2] >= 64 ? 1 : 0;
 						newPitch = midiNoteAndPitchBend2gbPitch(lastMidiNote[channel], lastMidiPitchBend[channel], channel, NOISE_PITCH_LIST); // pitch is write-only. rewrite pitch so it isn't lost.
 						writeNewPitchToAPU(&(gb), newPitch, channel, noteTriggered[channel], soundLenEn);
+						userSoundLenEn[channel] = soundLenEn;
 					}
 						break;
 					case 15: /*sound length*/ // TODO: verify that the correct value is being written to the GB APU register; it sounds a bit short.
@@ -346,6 +405,7 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 							regVal &= 0b00001111;
 							regVal |= ((sweepSpeed & 0b111) << 4);
 							GB_apu_write(&(gb), GB_IO_NR10, regVal);
+							userSweepReg = regVal;
 						}
 						break;
 					case 17: // sweep shift
@@ -355,6 +415,7 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 							regVal &= 0b01111000; // zero out previous sweep shift, keep all other values.
 							regVal |= (sweepShift & 0b111);
 							GB_apu_write(&(gb), GB_IO_NR10, regVal);
+							userSweepReg = regVal;
 						}
 						break;
 					case 18: // sweep up or down. for readability, pitch should go up when cc18 is 127, and down when cc18 is 0
@@ -365,6 +426,7 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 							sweepDir ^= 1; // invert sweepDir before writing to register. In GB, 0 is "increase pitch", which is unintuitive. Inverting sweepDir before writing to the emulated GB allows the user to use a CC of 127 as "increase pitch", which is more intuitive.
 							regVal |= ((sweepDir & 1) << 3);
 							GB_apu_write(&(gb), GB_IO_NR10, regVal);
+							userSweepReg = regVal;
 						}
 						break;
 					case 19: // duty cycle A.K.A. pulse width
@@ -375,6 +437,7 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 							regVal |= (dutyCycleVal << 6);
 							regVal |= (userSoundLen[channel] & 0b00111111); // sound length is write-only. Rewrite it so it isn't lost
 							GB_apu_write(&(gb), GB_IO_NR11 + channel*5, regVal);
+							userDutyCycle[channel] = dutyCycleVal;
 						}
 						break;
 					case 20: // noise long or short
@@ -384,49 +447,31 @@ std::vector<std::array<float, 2>> GB_DMG::processFrame(std::vector<midiMessage>&
 							uint8_t noiseWidth = msg[2] >= 64 ? 1 : 0;
 							regVal |= (noiseWidth << 3);
 							GB_apu_write(&(gb), GB_IO_NR43, regVal);
+							userNoiseLen = noiseWidth;
 						}
 						break;
 					case 21: // wave index selector. TODO: although I'm now keeping wave data after activate, which makes it possible to skip through a song, it is still not possible to play wave notes in the piano roll while playback is paused. This is because I reset the GB APU when the user pauses playback so no notes play while paused. Although wave data is saved in the plugin's memory, that data is cleared from the GB APU, and CC21 can't be sent or received while playback is paused. Maybe, in the code for handling when playback is paused, I should use curWaveIndex to rewrite the wave data to the wave channel, so the user can use the piano roll?
 						// in a hexadecimal representation of a number, the MSB is the leftmost byte, the LSB is the rightmost byte
-						curWaveIndexMSB=msg[2];
-						cc21set=true;
-						if (cc53set){
-							curWaveIndex = ((uint16_t)(curWaveIndexMSB) << 7) | curWaveIndexLSB;
-							printf("curWaveIndex: %u\n", curWaveIndex);
-							
-							GB_apu_write(&(gb), GB_IO_NR30, 0); // turn off DAC
-							GB_advance_cycles(&(gb), 1); // TODO: check if advancing cycles here can mess up other channels.
-							for (uint8_t samplePairI=0; samplePairI<16; samplePairI++) { // write to wave ram
-								GB_apu_write(&(gb), GB_IO_WAV_START+samplePairI, songWaveArray[curWaveIndex][samplePairI]);
+						if (channel == 2){
+							curWaveIndexMSB=msg[2];
+							cc21set=true;
+							if (cc53set || legacyCC21onlyWaveIndexSelector){
+								writeWaveToAPU();
+								noteTriggered[channel] = true;
 							}
-							GB_advance_cycles(&(gb), 1);
-							GB_apu_write(&(gb), GB_IO_NR30, 0b10000000); // turn on DAC
-							GB_advance_cycles(&(gb), 1);
-							newPitch = midiNoteAndPitchBend2gbPitch(lastMidiNote[channel], lastMidiPitchBend[channel], channel, NOISE_PITCH_LIST); // pitch is write-only. rewrite pitch so it isn't lost.
-							writeNewPitchToAPU(&(gb), newPitch, channel, true, 0xFF); // trigger channel
-							noteTriggered[channel]=true;
 						}
+						
 						// wave should ONLY be triggered when switching waves. Triggering it at any other time will unpredictably corrupt wave ram.
 						// TODO: does wave need to be re-triggered to change the volume? My midi output suggests that it doesn't need to be re-triggered, but pandocs implies that it does: "Trigger (Write-only): Writing any value to NR34 with this bit set triggers the channel, causing the following to occur:.. ...Volume is set to contents of NR32 initial volume."
 						break;
-					case 53: // TODO: Reduce duplicate code.
-						curWaveIndexLSB=msg[2];
-						cc53set=true;
-						if (cc21set){
-							curWaveIndex = ((uint16_t)(curWaveIndexMSB) << 7) | curWaveIndexLSB;
-							//printf("curWaveIndex: %u\n", curWaveIndex);
-							
-							GB_apu_write(&(gb), GB_IO_NR30, 0); // turn off DAC
-							GB_advance_cycles(&(gb), 1); // TODO: check if advancing cycles here can mess up other channels.
-							for (uint8_t samplePairI=0; samplePairI<16; samplePairI++) { // write to wave ram
-								GB_apu_write(&(gb), GB_IO_WAV_START+samplePairI, songWaveArray[curWaveIndex][samplePairI]);
+					case 53:
+						if (channel == 2){
+							curWaveIndexLSB=msg[2];
+							cc53set=true;
+							if (cc21set && legacyCC21onlyWaveIndexSelector==false){
+								writeWaveToAPU();
+								noteTriggered[channel] = true;
 							}
-							GB_advance_cycles(&(gb), 1);
-							GB_apu_write(&(gb), GB_IO_NR30, 0b10000000); // turn on DAC
-							GB_advance_cycles(&(gb), 1);
-							newPitch = midiNoteAndPitchBend2gbPitch(lastMidiNote[channel], lastMidiPitchBend[channel], channel, NOISE_PITCH_LIST); // pitch is write-only. rewrite pitch so it isn't lost.
-							writeNewPitchToAPU(&(gb), newPitch, channel, true, 0xFF); // trigger channel
-							noteTriggered[channel]=true;
 						}
 						break;
 					default:
