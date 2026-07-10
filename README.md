@@ -4,7 +4,7 @@ A virtual instrument in CLAP format that emulates various sound chips and conver
 
 This plugin is controlled entirely with midi commands.
 
-Compatible midi files can be obtained by using [vgm-to-midi-converter](https://github.com/Thysbelon/vgm-to-midi-converter)
+Compatible midi files can be obtained by using [vgm-to-midi-converter](https://github.com/Thysbelon/vgm-to-midi-converter) or [gbs2midi](https://github.com/Thysbelon/gbs2midi)
 
 ## How to Download
 Downloads are in the Releases section of this page.
