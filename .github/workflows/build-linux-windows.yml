@@ -68,5 +68,5 @@ jobs:
     - name: Upload Windows build artifact
       uses: actions/upload-artifact@v4
       with:
-        name: gba-mus-ripper-Windows-x86_64-${{steps.vars.outputs.sha_short}}.zip
+        name: Thaumoc-Windows-x86-${{steps.vars.outputs.sha_short}}.zip
         path: windows-release/*
