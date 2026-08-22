@@ -59,7 +59,7 @@ jobs:
       run: | 
         tar -xf llvm-mingw-20250114-msvcrt-ubuntu-20.04-x86_64.tar.xz
         export PATH=llvm-mingw-20250114-msvcrt-ubuntu-20.04-x86_64/bin:$PATH
-        make -f Makefile-windows-x86-on-ubuntu -j 4
+        make -f Makefile-clap-windows -j 4
         mkdir windows-release
         cp Thaumoc.clap windows-release/
         cp README.md windows-release/
