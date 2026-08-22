@@ -45,7 +45,7 @@ $(C_OBJ): %.o: %.c
 
 submodules/libsamplerate/build/src/libsamplerate.a: $(LIBSAMPLERATE_SOURCES)
 	cmake -S submodules/libsamplerate -B submodules/libsamplerate/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLIBSAMPLERATE_EXAMPLES=OFF -DLIBSAMPLERATE_INSTALL=OFF -DBUILD_TESTING=OFF
-	$(MAKE) --directory=submodules/libsamplerate/build
+	$(MAKE) --directory=submodules/libsamplerate/build -j 4
 
 clean:
 	-rm -f -r *.o
