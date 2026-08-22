@@ -11,7 +11,7 @@ nellyGB.lv2/
 backup/
 temp/
 windows-build/
-src/clap/*
+src/clap/!(.gitkeep)
 concept.txt
 Makefile-old
 *.clap
